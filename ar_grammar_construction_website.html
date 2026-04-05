@@ -1,0 +1,194 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>AR Grammar Construction</title>
+
+  <!-- A-Frame -->
+  <script src="https://aframe.io/releases/1.4.2/aframe.min.js"></script>
+
+  <style>
+    body {
+      margin: 0;
+      font-family: Arial, sans-serif;
+      background: #0f172a;
+      color: white;
+      text-align: center;
+    }
+    header { padding: 20px; }
+    h1 { font-size: 1.8rem; }
+
+    #ui {
+      position: fixed;
+      bottom: 10px;
+      left: 50%;
+      transform: translateX(-50%);
+      z-index: 10;
+    }
+
+    button {
+      margin: 5px;
+      padding: 10px 15px;
+      border: none;
+      border-radius: 10px;
+      background: #22c55e;
+      color: white;
+      cursor: pointer;
+    }
+
+    #startBtn {
+      margin-top: 20px;
+      padding: 12px 20px;
+    }
+  </style>
+</head>
+<body>
+
+<header>
+  <h1>AR Grammar Construction (WebXR / ARCore)</h1>
+  <p>Tap Start AR and allow camera access.</p>
+  <button id="startBtn">Start AR</button>
+</header>
+
+<!-- FIXED: removed invalid xrweb attribute -->
+<a-scene
+  vr-mode-ui="enabled: false"
+  embedded
+  renderer="logarithmicDepthBuffer: true;"
+  webxr="optionalFeatures: hit-test, local-floor">
+
+  <a-camera position="0 1.6 0"></a-camera>
+
+  <a-entity id="reticle"
+            geometry="primitive: ring; radiusInner: 0.05; radiusOuter: 0.07"
+            material="color: white; shader: flat"
+            rotation="-90 0 0"
+            visible="false">
+  </a-entity>
+
+  <a-entity id="sentenceRoot"></a-entity>
+
+</a-scene>
+
+<div id="ui" style="display:none;">
+  <button onclick="addWord('The cat')">Subject</button>
+  <button onclick="addWord('eats')">Verb</button>
+  <button onclick="addWord('fish')">Object</button>
+  <button onclick="clearSentence()">Clear</button>
+</div>
+
+<script>
+let xrSession = null;
+let refSpace = null;
+let hitTestSource = null;
+let sentence = [];
+
+const startBtn = document.getElementById('startBtn');
+const reticle = document.getElementById('reticle');
+const sentenceRoot = document.getElementById('sentenceRoot');
+const ui = document.getElementById('ui');
+
+startBtn.addEventListener('click', async () => {
+  if (!navigator.xr) {
+    alert('WebXR not supported on this device');
+    return;
+  }
+
+  // Check if AR is supported first (FIX)
+  const supported = await navigator.xr.isSessionSupported('immersive-ar');
+  if (!supported) {
+    alert('ARCore / WebXR not supported on this device');
+    return;
+  }
+
+  try {
+    // FIX: use optionalFeatures instead of requiredFeatures
+    xrSession = await navigator.xr.requestSession('immersive-ar', {
+      optionalFeatures: ['hit-test', 'local-floor']
+    });
+
+    const scene = document.querySelector('a-scene');
+    scene.renderer.xr.setSession(xrSession);
+
+    refSpace = await xrSession.requestReferenceSpace('local');
+
+    // Hit test may fail on some devices → safe fallback
+    try {
+      const viewerSpace = await xrSession.requestReferenceSpace('viewer');
+      hitTestSource = await xrSession.requestHitTestSource({ space: viewerSpace });
+    } catch (err) {
+      console.warn('Hit test not supported, fallback to fixed placement');
+    }
+
+    xrSession.requestAnimationFrame(onXRFrame);
+
+    ui.style.display = 'block';
+    startBtn.style.display = 'none';
+
+  } catch (e) {
+    alert('Camera permission denied or AR failed');
+    console.error(e);
+  }
+});
+
+function onXRFrame(time, frame) {
+  const session = frame.session;
+  session.requestAnimationFrame(onXRFrame);
+
+  if (!hitTestSource) return;
+
+  const hitTestResults = frame.getHitTestResults(hitTestSource);
+
+  if (hitTestResults.length > 0) {
+    const hit = hitTestResults[0];
+    const pose = hit.getPose(refSpace);
+
+    reticle.setAttribute('visible', true);
+    reticle.setAttribute('position', {
+      x: pose.transform.position.x,
+      y: pose.transform.position.y,
+      z: pose.transform.position.z
+    });
+  }
+}
+
+function addWord(word) {
+  sentence.push(word);
+  renderSentence();
+}
+
+function renderSentence() {
+  sentenceRoot.innerHTML = '';
+
+  let fullSentence = sentence.join(' ');
+
+  const text = document.createElement('a-text');
+  text.setAttribute('value', fullSentence);
+  text.setAttribute('color', 'white');
+  text.setAttribute('align', 'center');
+  text.setAttribute('scale', '2 2 2');
+
+  let pos = reticle.getAttribute('position');
+
+  // fallback position if no hit-test
+  if (!pos) pos = { x: 0, y: 1.5, z: -2 };
+
+  text.setAttribute('position', pos);
+
+  sentenceRoot.appendChild(text);
+}
+
+function clearSentence() {
+  sentence = [];
+  sentenceRoot.innerHTML = '';
+}
+
+// BASIC TEST CASES (for debugging)
+console.assert(Array.isArray(sentence), 'Sentence should be an array');
+console.assert(typeof addWord === 'function', 'addWord should exist');
+console.assert(typeof clearSentence === 'function', 'clearSentence should exist');
+</script>
+
+</body>
+</html>
